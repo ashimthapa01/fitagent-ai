@@ -4,19 +4,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import User, UserProfile
-from app.schemas.auth import UserRegister
-from app.core.security import hash_password
+from app.schemas.auth import UserRegister, UserLogin
+from app.core.security import hash_password, verify_password
 
 
 class DuplicateEmailError(Exception):
     pass
 
 
-def register_user(
-    db: Session,
-    payload: UserRegister
-) -> User:
-
+def register_user(db: Session, payload: UserRegister) -> User:
     email = str(payload.email).strip().lower()
 
     existing_user = db.scalar(
@@ -37,11 +33,9 @@ def register_user(
         db.add(user)
         db.flush()
 
-        profile = UserProfile(
-            user_id=user.id
-        )
-
+        profile = UserProfile(user_id=user.id)
         db.add(profile)
+
         db.commit()
 
     except IntegrityError as exc:
@@ -56,5 +50,33 @@ def register_user(
         raise
 
     db.refresh(user)
+
+    return user
+
+
+DUMMY_PASSWORD_HASH = hash_password(
+    "not-an-account-password"
+)
+
+
+def authenticate_user(
+    db: Session,
+    payload: UserLogin
+) -> User | None:
+
+    email = str(payload.email).strip().lower()
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    password = payload.password.get_secret_value()
+
+    if user is None:
+        verify_password(password, DUMMY_PASSWORD_HASH)
+        return None
+
+    if not verify_password(password, user.password_hash):
+        return None
 
     return user
