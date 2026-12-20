@@ -1,7 +1,10 @@
-
+from app.api.auth import router as auth_router
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+
 
 from app.database import get_engine
 
@@ -11,6 +14,25 @@ app = FastAPI(
     description="Agentic AI-powered fitness intelligence platform",
     version="0.1.0"
 )
+
+app.include_router(auth_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc):
+    errors = [
+        {
+            "loc": error["loc"],
+            "msg": error["msg"],
+            "type": error["type"]
+        }
+        for error in exc.errors()
+    ]
+
+    return JSONResponse(
+        status_code=422,
+        content={"detail": errors}
+    )
 
 
 @app.get("/")
