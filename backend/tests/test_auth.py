@@ -118,3 +118,142 @@ def test_invalid_registration(auth_context):
 
     assert response.status_code == 422
     assert "short-pw" not in response.text
+
+
+import secrets
+import jwt
+
+from datetime import datetime, timedelta, timezone
+
+from app.core.security import ALGORITHM, ISSUER, AUDIENCE
+
+
+@pytest.fixture
+def jwt_key(monkeypatch):
+    key = secrets.token_hex(32)
+    monkeypatch.setenv("JWT_SECRET_KEY", key)
+    return key
+
+
+def create_test_account(client):
+    email = f"test-{uuid4().hex}@example.com"
+
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": PASSWORD
+        }
+    )
+
+    assert response.status_code == 201
+
+    return email, response.json()["id"]
+
+
+def test_login_and_current_user(auth_context, jwt_key):
+    client, _ = auth_context
+
+    email, user_id = create_test_account(client)
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": email,
+            "password": PASSWORD
+        }
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    response = client.get(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == user_id
+    assert response.json()["email"] == email
+    assert "password_hash" not in response.json()
+
+
+def test_invalid_login(auth_context):
+    client, _ = auth_context
+
+    email, _ = create_test_account(client)
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": email,
+            "password": "incorrect-password"
+        }
+    )
+
+    assert response.status_code == 401
+
+
+def test_missing_access_token(auth_context):
+    client, _ = auth_context
+
+    response = client.get("/api/v1/users/me")
+
+    assert response.status_code == 401
+
+
+def test_invalid_token_signature(auth_context, jwt_key):
+    client, _ = auth_context
+
+    _, user_id = create_test_account(client)
+
+    now = datetime.now(timezone.utc)
+
+    token = jwt.encode(
+        {
+            "sub": user_id,
+            "iat": now,
+            "exp": now + timedelta(minutes=30),
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "type": "access"
+        },
+        secrets.token_hex(32),
+        algorithm=ALGORITHM
+    )
+
+    response = client.get(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 401
+
+
+def test_expired_token(auth_context, jwt_key):
+    client, _ = auth_context
+
+    _, user_id = create_test_account(client)
+
+    now = datetime.now(timezone.utc)
+
+    token = jwt.encode(
+        {
+            "sub": user_id,
+            "iat": now - timedelta(hours=1),
+            "exp": now - timedelta(minutes=1),
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "type": "access"
+        },
+        jwt_key,
+        algorithm=ALGORITHM
+    )
+
+    response = client.get(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 401
