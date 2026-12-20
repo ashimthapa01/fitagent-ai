@@ -257,3 +257,129 @@ def test_expired_token(auth_context, jwt_key):
     )
 
     assert response.status_code == 401
+
+
+def login_test_user(client):
+    email, user_id = create_test_account(client)
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": email,
+            "password": PASSWORD
+        }
+    )
+
+    assert response.status_code == 200
+
+    token = response.json()["access_token"]
+
+    return user_id, {
+        "Authorization": f"Bearer {token}"
+    }
+
+
+def test_read_fitness_profile(auth_context, jwt_key):
+    client, _ = auth_context
+
+    user_id, headers = login_test_user(client)
+
+    response = client.get(
+        "/api/v1/users/me/profile",
+        headers=headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user_id"] == user_id
+
+
+def test_update_fitness_profile(auth_context, jwt_key):
+    client, _ = auth_context
+
+    _, headers = login_test_user(client)
+
+    response = client.patch(
+        "/api/v1/users/me/profile",
+        headers=headers,
+        json={
+            "display_name": "Test Athlete",
+            "experience_level": "intermediate",
+            "fitness_goal": "Build strength",
+            "preferred_weight_unit": "lb"
+        }
+    )
+
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Test Athlete"
+
+    partial_update = client.patch(
+        "/api/v1/users/me/profile",
+        headers=headers,
+        json={"preferred_weight_unit": "kg"}
+    )
+
+    assert partial_update.status_code == 200
+    assert partial_update.json()["preferred_weight_unit"] == "kg"
+    assert partial_update.json()["display_name"] == "Test Athlete"
+
+
+def test_profile_requires_authentication(auth_context):
+    client, _ = auth_context
+
+    response = client.get("/api/v1/users/me/profile")
+
+    assert response.status_code == 401
+
+    update = client.patch(
+        "/api/v1/users/me/profile",
+        json={"display_name": "Unauthorized"}
+    )
+
+    assert update.status_code == 401
+
+
+def test_invalid_fitness_profile(auth_context, jwt_key):
+    client, _ = auth_context
+
+    _, headers = login_test_user(client)
+
+    response = client.patch(
+        "/api/v1/users/me/profile",
+        headers=headers,
+        json={"preferred_weight_unit": "invalid"}
+    )
+
+    assert response.status_code == 422
+
+
+def test_profile_data_isolation(auth_context, jwt_key):
+    client, _ = auth_context
+
+    user_a, headers_a = login_test_user(client)
+    user_b, headers_b = login_test_user(client)
+
+    update = client.patch(
+        "/api/v1/users/me/profile",
+        headers=headers_a,
+        json={"display_name": "User A"}
+    )
+
+    assert update.status_code == 200
+
+    response = client.get(
+        "/api/v1/users/me/profile",
+        headers=headers_b
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user_id"] == user_b
+    assert response.json()["user_id"] != user_a
+    assert response.json()["display_name"] is None
+
+    forbidden_update = client.patch(
+        "/api/v1/users/me/profile",
+        headers=headers_b,
+        json={"user_id": user_a}
+    )
+
+    assert forbidden_update.status_code == 422
