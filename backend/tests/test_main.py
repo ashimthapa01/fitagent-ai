@@ -32,3 +32,38 @@ def test_invalid_endpoint():
     response = client.get("/api/v1/invalid")
 
     assert response.status_code == 404
+
+
+
+
+from unittest.mock import MagicMock, patch
+
+
+def test_database_health_connected():
+    mock_engine = MagicMock()
+
+    with patch(
+        "app.main.get_engine",
+        return_value=mock_engine
+    ):
+        response = client.get("/api/v1/health/db")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "healthy",
+        "database": "connected"
+    }
+
+
+def test_database_health_unavailable():
+    with patch(
+        "app.main.get_engine",
+        side_effect=RuntimeError("Database configuration missing")
+    ):
+        response = client.get("/api/v1/health/db")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Database unavailable"
+    }
+
