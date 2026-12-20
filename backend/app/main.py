@@ -1,5 +1,10 @@
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.database import get_engine
+
 
 app = FastAPI(
     title="FitAgent AI API",
@@ -22,3 +27,21 @@ def health_check():
         "status": "healthy",
         "service": "FitAgent AI Backend"
     }
+
+
+@app.get("/api/v1/health/db", tags=["Health"])
+def database_health():
+    try:
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "healthy",
+            "database": "connected"
+        }
+
+    except (SQLAlchemyError, RuntimeError):
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable"
+        )
