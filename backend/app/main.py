@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.api.users import router as users_router
+from app.api.exercises import router as exercises_router
 
 
 from app.database import get_engine
@@ -18,6 +19,7 @@ app = FastAPI(
 
 app.include_router(auth_router)
 app.include_router(users_router)
+app.include_router(exercises_router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -383,3 +383,139 @@ def test_profile_data_isolation(auth_context, jwt_key):
     )
 
     assert forbidden_update.status_code == 422
+
+
+from app.models import Exercise
+
+
+@pytest.fixture
+def exercise_catalog(auth_context, jwt_key):
+    client, connection = auth_context
+
+    _, headers = login_test_user(client)
+
+    prefix = f"Test-{uuid4().hex}"
+    group = f"group-{uuid4().hex[:8]}"
+    equipment = f"equipment-{uuid4().hex[:8]}"
+
+    rows = [
+        {
+            "id": uuid4(),
+            "name": f"{prefix} Bench",
+            "muscle_group": group,
+            "exercise_type": "strength",
+            "equipment": equipment
+        },
+        {
+            "id": uuid4(),
+            "name": f"{prefix} Fly",
+            "muscle_group": group,
+            "exercise_type": "strength",
+            "equipment": "cable"
+        },
+        {
+            "id": uuid4(),
+            "name": f"{prefix} Row",
+            "muscle_group": "back",
+            "exercise_type": "strength",
+            "equipment": equipment
+        }
+    ]
+
+    connection.execute(
+        Exercise.__table__.insert(),
+        rows
+    )
+
+    return client, headers, prefix, group, equipment, rows
+
+
+def test_exercise_catalog_filters(exercise_catalog):
+    client, headers, prefix, group, equipment, _ = exercise_catalog
+
+    cases = [
+        ({"q": prefix.lower()}, 3),
+        ({"muscle_group": group}, 2),
+        ({"equipment": equipment}, 2),
+        ({
+            "muscle_group": group,
+            "equipment": equipment
+        }, 1)
+    ]
+
+    for params, expected_total in cases:
+        response = client.get(
+            "/api/v1/exercises",
+            headers=headers,
+            params=params
+        )
+
+        assert response.status_code == 200
+        assert response.json()["total"] == expected_total
+
+
+def test_exercise_pagination(exercise_catalog):
+    client, headers, prefix, _, _, _ = exercise_catalog
+
+    response = client.get(
+        "/api/v1/exercises",
+        headers=headers,
+        params={
+            "q": prefix,
+            "limit": 1,
+            "offset": 1
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total"] == 3
+    assert len(data["items"]) == 1
+    assert data["items"][0]["name"] == f"{prefix} Fly"
+
+
+def test_exercise_detail(exercise_catalog):
+    client, headers, _, _, _, rows = exercise_catalog
+
+    exercise_id = rows[0]["id"]
+
+    response = client.get(
+        f"/api/v1/exercises/{exercise_id}",
+        headers=headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == str(exercise_id)
+
+
+def test_exercise_not_found(exercise_catalog):
+    client, headers, _, _, _, _ = exercise_catalog
+
+    response = client.get(
+        f"/api/v1/exercises/{uuid4()}",
+        headers=headers
+    )
+
+    assert response.status_code == 404
+
+
+def test_exercise_requires_authentication(auth_context):
+    client, _ = auth_context
+
+    response = client.get("/api/v1/exercises")
+
+    assert response.status_code == 401
+
+
+def test_invalid_exercise_pagination(exercise_catalog):
+    client, headers, _, _, _, _ = exercise_catalog
+
+    response = client.get(
+        "/api/v1/exercises",
+        headers=headers,
+        params={"limit": 0}
+    )
+
+    assert response.status_code == 422
